@@ -1,0 +1,14 @@
+{
+  "name": "teach-function",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "functions-framework --target=teach"
+  },
+  "dependencies": {
+    "@google-cloud/functions-framework": "^3.3.0",
+    "@google/generative-ai": "^0.7.0",
+    "chess.js": "^1.4.0"
+  }
+}

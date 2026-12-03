@@ -1,0 +1,22 @@
+{
+  "name": "chess",
+  "version": "1.0.0",
+  "description": "A kid‑friendly, AI‑powered chess teaching web app designed for a 6‑year‑old learner.  \r Runs entirely in the browser — perfect for an old iPad (iOS 16) with **no App Store**, **no subscriptions**, and **no installation**.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node backend/local-server.js",
+    "test": "npx playwright test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@google-cloud/functions-framework": "^3.3.0",
+    "@google/generative-ai": "^0.7.0",
+    "chess.js": "^1.4.0",
+    "chessground": "^9.2.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}
