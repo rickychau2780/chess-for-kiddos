@@ -1,0 +1,305 @@
+const fs = require('fs');
+const path = require('path');
+const { test, expect } = require('@playwright/test');
+
+function loadEnvCredentials() {
+  const envPath = path.join(__dirname, '..', '.env');
+  const fileEnv = {};
+  if (fs.existsSync(envPath)) {
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (match) fileEnv[match[1]] = match[2].replace(/^['"]|['"]$/g, '');
+    }
+  }
+  const username = process.env.TEST_USERNAME || fileEnv.TEST_USERNAME;
+  const password = process.env.TEST_PASSWORD || fileEnv.TEST_PASSWORD;
+  if (!username || !password) {
+    throw new Error('TEST_USERNAME and TEST_PASSWORD must be set in environment or .env');
+  }
+  return { username, password };
+}
+
+const { username: TEST_USERNAME, password: TEST_PASSWORD } = loadEnvCredentials();
+
+test.describe('Chess for Kiddos E2E Tests', () => {
+  test('should reject invalid login and allow valid login', async ({ page }) => {
+    await page.goto('/');
+
+    // Login screen should be visible
+    await expect(page.locator('#loginOverlay')).toBeVisible();
+    await expect(page.locator('#gameContainer')).toBeHidden();
+
+    // Try wrong credentials
+    await page.fill('#usernameInput', 'wrong');
+    await page.fill('#passwordInput', 'wrong');
+    await page.click('#loginBtn');
+    await expect(page.locator('#loginError')).toContainText('Oops! Wrong username or password.');
+
+    // Try valid credentials from env
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+
+    // Game container and board should appear
+    await expect(page.locator('#gameContainer')).toBeVisible();
+    await expect(page.locator('#board.cg-wrap')).toBeVisible();
+    await expect(page.locator('#board cg-board')).toBeVisible();
+
+    // Reloading with valid token keeps the session authenticated via backend check
+    await page.reload();
+    await expect(page.locator('#gameContainer')).toBeVisible();
+    await expect(page.locator('#loginOverlay')).toBeHidden();
+
+    // Tampering with stored token fails backend verification on reload
+    await page.evaluate(() => {
+      localStorage.setItem('chess_kiddos_auth_token', '0'.repeat(64));
+      sessionStorage.removeItem('chess_kiddos_auth_token');
+    });
+    await page.reload();
+    await expect(page.locator('#loginError')).toContainText('Session expired. Please log in again.');
+    await expect(page.locator('#loginOverlay')).toBeVisible();
+    await expect(page.locator('#gameContainer')).toBeHidden();
+  });
+
+  test('should automatically play a Black AI move after the user moves White, and never move White', async ({ page }) => {
+    await page.goto('/');
+
+    // Log in
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+    await expect(page.locator('#gameContainer')).toBeVisible();
+    await expect(page.locator('#board cg-board')).toBeVisible();
+
+    const getPieces = (selector) =>
+      page.locator(selector).evaluateAll(els =>
+        els
+          .map(el => {
+            const cls = el.className
+              .split(/\s+/)
+              .filter(c => c && c !== 'anim' && c !== 'dragging' && c !== 'fading')
+              .sort()
+              .join(' ');
+            return `${cls}@${el.style.transform}`;
+          })
+          .sort()
+      );
+
+    const initialAll = await getPieces('cg-board piece');
+    const initialWhite = await getPieces('cg-board piece.white');
+    const initialBlack = await getPieces('cg-board piece.black');
+
+    // Clicking AI Move on White's turn must NOT move any White piece
+    await page.click('#aiMoveBtn');
+    await expect(page.locator('#messageBox')).toHaveText("It's your turn! Move a white piece.");
+    expect(await getPieces('cg-board piece')).toEqual(initialAll);
+
+    // User plays White pawn e2 -> e4 by clicking e2 then e4
+    const boardBox = await page.locator('#board cg-board').boundingBox();
+    expect(boardBox).not.toBeNull();
+    const e2x = boardBox.x + boardBox.width * (4.5 / 8);
+    const e2y = boardBox.y + boardBox.height * (6.5 / 8);
+    const e4x = boardBox.x + boardBox.width * (4.5 / 8);
+    const e4y = boardBox.y + boardBox.height * (4.5 / 8);
+
+    await page.mouse.click(e2x, e2y);
+    await page.mouse.click(e4x, e4y);
+
+    // Without clicking #aiMoveBtn, robot automatically plays a Black move
+    await expect(page.locator('#messageBox')).toHaveText('I played a move. Your turn!', { timeout: 10000 });
+    await expect(page.locator('cg-board piece.anim')).toHaveCount(0);
+
+    const afterWhite = await getPieces('cg-board piece.white');
+    const afterBlack = await getPieces('cg-board piece.black');
+
+    // Only the user's single White move (e2 -> e4) happened; AI did not touch White
+    const movedWhite = afterWhite.filter(p => !initialWhite.includes(p));
+    expect(movedWhite).toHaveLength(1);
+
+    // Exactly one Black piece moved automatically
+    const movedBlack = afterBlack.filter(p => !initialBlack.includes(p));
+    expect(movedBlack).toHaveLength(1);
+  });
+
+  test('should support Teach Me, Hint, Puzzle, and New Game buttons', async ({ page }) => {
+    await page.goto('/');
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+
+    // Teach Me
+    await page.click('#teachBtn');
+    await expect(page.locator('#messageBox')).not.toHaveText('Thinking...', { timeout: 15000 });
+    await expect(page.locator('#messageBox')).not.toHaveText('Coach is sleeping. Try again.');
+
+    // Hint
+    await page.click('#hintBtn');
+    await expect(page.locator('#messageBox')).not.toHaveText('Looking for a hint...', { timeout: 15000 });
+    await expect(page.locator('#messageBox')).not.toHaveText('No hints right now.');
+
+    // Puzzle
+    await page.click('#puzzleBtn');
+    await expect(page.locator('#messageBox')).not.toHaveText('Loading puzzle...', { timeout: 15000 });
+    await expect(page.locator('#messageBox')).not.toHaveText('Puzzle service unavailable.');
+
+    // New Game
+    await page.click('#newGameBtn');
+    await expect(page.locator('#messageBox')).toHaveText('New game! Good luck.');
+  });
+
+  test('should render Pokemon avatars for all 12 chess piece types', async ({ page, request }) => {
+    const pieces = [
+      { role: 'pawn', count: 8 },
+      { role: 'rook', count: 2 },
+      { role: 'knight', count: 2 },
+      { role: 'bishop', count: 2 },
+      { role: 'queen', count: 1 },
+      { role: 'king', count: 1 },
+    ];
+
+    for (const { role } of pieces) {
+      for (const color of ['white', 'black']) {
+        const res = await request.get(`/assets/${role}-${color}.png`);
+        expect(res.status()).toBe(200);
+        expect(res.headers()['content-type']).toContain('image/png');
+      }
+    }
+
+    await page.goto('/');
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+    await expect(page.locator('#board.cg-wrap')).toBeVisible();
+
+    for (const { role, count } of pieces) {
+      for (const color of ['white', 'black']) {
+        const locator = page.locator(`#board.cg-wrap piece.${role}.${color}`);
+        await expect(locator).toHaveCount(count);
+        const bg = await locator.first().evaluate(el => getComputedStyle(el).backgroundImage);
+        expect(bg).toContain(`${role}-${color}.png`);
+      }
+    }
+
+    await expect(page.locator('#pieceLegend')).toBeVisible();
+    await expect(page.locator('#pieceLegend')).toContainText('Gyarados / Onix');
+    await expect(page.locator('#pieceLegend')).toContainText('Ralts / Mismagius');
+    const boardBox = await page.locator('#board').boundingBox();
+    expect(boardBox).not.toBeNull();
+    expect(boardBox.width).toBeGreaterThanOrEqual(500);
+    const legendImages = page.locator('#pieceLegend img');
+    await expect(legendImages).toHaveCount(12);
+    const allLoaded = await legendImages.evaluateAll(imgs =>
+      imgs.every(img => img.complete && img.naturalWidth > 0)
+    );
+    expect(allLoaded).toBe(true);
+
+    await page.locator('#board').screenshot({
+      path: 'test-results/board-pokemon-ralts-v2.png',
+    });
+    await page.locator('#gameContainer').screenshot({
+      path: 'test-results/game-pokemon-ralts-v2.png',
+    });
+  });
+
+  test('should show a temporary celebration popup animation on checkmate', async ({ page }) => {
+    await page.route('**/puzzle', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          fen: '6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
+          goal: 'Mate in 1',
+          hint: 'Move your Gyarados rook to the top row!',
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+    await expect(page.locator('#board cg-board')).toBeVisible();
+
+    await page.click('#puzzleBtn');
+    await expect(page.locator('#messageBox')).toHaveText('Move your Gyarados rook to the top row!');
+
+    const boardBox = await page.locator('#board cg-board').boundingBox();
+    expect(boardBox).not.toBeNull();
+    // Move White Rook e1 -> e8 for checkmate
+    const e1x = boardBox.x + boardBox.width * (4.5 / 8);
+    const e1y = boardBox.y + boardBox.height * (7.5 / 8);
+    const e8x = boardBox.x + boardBox.width * (4.5 / 8);
+    const e8y = boardBox.y + boardBox.height * (0.5 / 8);
+
+    await page.mouse.click(e1x, e1y);
+    await page.mouse.click(e8x, e8y);
+
+    await expect(page.locator('#messageBox')).toHaveText('Checkmate! You win!');
+    await expect(page.locator('#celebrationOverlay')).toBeVisible();
+    await expect(page.locator('#celebrationTitle')).toContainText('CHECKMATE! YOU WIN!');
+    await expect(page.locator('#celebrationAvatar')).toHaveAttribute('src', /king-white\.png/);
+    expect(await page.locator('#celebrationConfetti .confetti-piece').count()).toBeGreaterThan(0);
+
+    // Wait briefly for the pop-in animation to settle, then screenshot
+    await page.waitForTimeout(350);
+    await page.screenshot({
+      path: 'test-results/checkmate-celebration.png',
+    });
+
+    // Celebration overlay automatically fades and hides cleanly
+    await expect(page.locator('#celebrationOverlay')).toBeHidden({ timeout: 4000 });
+  });
+
+  test('should show board-accurate Pokemon hints with visual arrows and clear them after moving', async ({ page }) => {
+    await page.route('**/puzzle', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          fen: '6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
+          goal: 'Mate in 1',
+          hint: 'Move your Gyarados rook to the top row!',
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+    await expect(page.locator('#board cg-board')).toBeVisible();
+
+    // Load Mate-in-1 board and request Hint
+    await page.click('#puzzleBtn');
+    await expect(page.locator('#messageBox')).toHaveText('Move your Gyarados rook to the top row!');
+
+    await page.click('#hintBtn');
+    const hintItems = page.locator('#messageBox .hint-item');
+    await expect(hintItems.first()).toBeVisible({ timeout: 15000 });
+
+    const firstHintText = await hintItems.first().innerText();
+    expect(firstHintText).toContain('Gyarados (Rook)');
+    expect(firstHintText).toContain('e1 → e8');
+    expect(firstHintText).not.toContain('Black is in');
+    expect(firstHintText).not.toMatch(/\b[KQRBN][a-h][1-8]\b/);
+
+    // Visual arrow rendered on board
+    const arrowParts = page.locator('#board svg.cg-shapes g > *');
+    expect(await arrowParts.count()).toBeGreaterThan(0);
+
+    await page.locator('#gameContainer').screenshot({
+      path: 'test-results/hint-arrows.png',
+    });
+
+    // Clicking New Game clears hint arrows
+    await page.click('#newGameBtn');
+    await expect(arrowParts).toHaveCount(0);
+
+    // Hint on starting board mentions White Pokémon pieces and draws arrows
+    await page.click('#hintBtn');
+    await expect(hintItems.first()).toBeVisible({ timeout: 15000 });
+    const startHintText = await page.locator('#messageBox').innerText();
+    expect(startHintText).toMatch(/Pichu \(Pawn\)|Rapidash \(Knight\)/);
+    expect(await arrowParts.count()).toBeGreaterThan(0);
+  });
+});

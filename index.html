@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chess for Kiddos</title>
+
+  <!-- CSS can be local or CDN -->
+  <link rel="stylesheet" href="./vendor/chessground.css">
+  <style>
+    body {
+      font-family: "Comic Sans MS", sans-serif;
+      background: #1a2436 url('./pokemon-bg.jpg') no-repeat center 18% fixed;
+      background-size: cover;
+      text-align: center;
+      padding: 14px;
+      min-height: 100vh;
+      margin: 0;
+      box-sizing: border-box;
+    }
+    .header-bar {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+    h1 {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.92);
+      color: #222;
+      padding: 10px 28px;
+      border-radius: 18px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      margin: 0;
+    }
+    #logoutBtn {
+      font-size: 14px;
+      padding: 8px 14px;
+      background: rgba(220, 53, 69, 0.9);
+      border-radius: 10px;
+      margin: 0;
+    }
+    #logoutBtn:hover {
+      background: rgba(185, 35, 50, 0.95);
+    }
+    #board {
+      width: min(560px, calc(100vw - 40px));
+      height: min(560px, calc(100vw - 40px));
+      margin: 0 auto;
+      border-radius: 12px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+      border: 4px solid rgba(255, 255, 255, 0.85);
+    }
+    #controls {
+      margin-top: 14px;
+    }
+    button {
+      font-size: 18px;
+      font-weight: bold;
+      padding: 10px 20px;
+      margin: 8px;
+      border-radius: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      background: #4a90e2;
+      color: #fff;
+      cursor: pointer;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+    }
+    button:hover {
+      background: #357abd;
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+    #messageBox {
+      margin: 14px auto 0;
+      font-size: 20px;
+      background: rgba(255, 248, 214, 0.94);
+      padding: 15px;
+      border-radius: 12px;
+      width: min(560px, calc(100vw - 40px));
+      box-sizing: border-box;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    }
+
+    /* Login Overlay */
+    #loginOverlay {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: calc(100vh - 40px);
+    }
+    .login-card {
+      background: rgba(255, 255, 255, 0.94);
+      padding: 28px 32px;
+      border-radius: 20px;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+      width: 100%;
+      max-width: 340px;
+      border: 3px solid #f7c52b;
+    }
+    .login-card h2 {
+      margin: 0 0 8px;
+      color: #222;
+      font-size: 26px;
+    }
+    .login-card p {
+      margin: 0 0 18px;
+      color: #555;
+      font-size: 15px;
+    }
+    .login-field {
+      margin-bottom: 14px;
+      text-align: left;
+    }
+    .login-field label {
+      display: block;
+      font-size: 15px;
+      font-weight: bold;
+      color: #333;
+      margin-bottom: 5px;
+    }
+    .login-field input[type="text"],
+    .login-field input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 16px;
+      font-family: inherit;
+      border: 2px solid #ccc;
+      border-radius: 10px;
+      box-sizing: border-box;
+      outline: none;
+    }
+    .login-field input:focus {
+      border-color: #4a90e2;
+    }
+    .remember-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: #444;
+      margin-bottom: 16px;
+    }
+    #loginBtn {
+      width: 100%;
+      margin: 0;
+      padding: 12px;
+      font-size: 19px;
+      background: #f5a623;
+      border-color: #fff;
+    }
+    #loginBtn:hover {
+      background: #e09112;
+    }
+    #loginError {
+      color: #d93025;
+      font-size: 14px;
+      font-weight: bold;
+      margin-top: 12px;
+      min-height: 20px;
+    }
+    .hidden {
+      display: none !important;
+    }
+
+    /* Pokemon Chess Piece Avatars */
+    .cg-wrap .cg-shapes {
+      opacity: 0.88;
+      z-index: 6;
+    }
+    .cg-wrap piece.white,
+    .cg-wrap piece.black {
+      background-size: 100% 100%;
+      background-repeat: no-repeat;
+      background-position: center;
+    }
+    .cg-wrap piece.white {
+      filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+    }
+    .cg-wrap piece.black {
+      filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+    }
+    .cg-wrap piece.pawn.white { background-image: url('./assets/pawn-white.png'); }
+    .cg-wrap piece.rook.white { background-image: url('./assets/rook-white.png'); }
+    .cg-wrap piece.knight.white { background-image: url('./assets/knight-white.png'); }
+    .cg-wrap piece.bishop.white { background-image: url('./assets/bishop-white.png'); }
+    .cg-wrap piece.queen.white { background-image: url('./assets/queen-white.png'); }
+    .cg-wrap piece.king.white { background-image: url('./assets/king-white.png'); }
+
+    .cg-wrap piece.pawn.black { background-image: url('./assets/pawn-black.png'); }
+    .cg-wrap piece.rook.black { background-image: url('./assets/rook-black.png'); }
+    .cg-wrap piece.knight.black { background-image: url('./assets/knight-black.png'); }
+    .cg-wrap piece.bishop.black { background-image: url('./assets/bishop-black.png'); }
+    .cg-wrap piece.queen.black { background-image: url('./assets/queen-black.png'); }
+    .cg-wrap piece.king.black { background-image: url('./assets/king-black.png'); }
+
+    /* Compact Pokemon Piece Guide */
+    #pieceLegend {
+      margin: 14px auto 0;
+      width: min(560px, calc(100vw - 40px));
+      box-sizing: border-box;
+      padding: 12px 15px;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 14px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      text-align: left;
+    }
+    #pieceLegend h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      color: #222;
+      text-align: center;
+    }
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 10px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(241, 245, 249, 0.9);
+      border-radius: 10px;
+      padding: 5px 8px;
+    }
+    .legend-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .legend-icons img {
+      width: 38px;
+      height: 38px;
+      display: block;
+    }
+    .legend-text {
+      line-height: 1.15;
+      min-width: 0;
+    }
+    .legend-role {
+      font-size: 13px;
+      font-weight: bold;
+      color: #1f2937;
+    }
+    .legend-names {
+      font-size: 12px;
+      color: #4b5563;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Hint List inside messageBox */
+    .hint-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+    }
+    .hint-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.9);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 15px;
+      line-height: 1.35;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: border-color 0.15s ease;
+    }
+    .hint-item:hover,
+    .hint-item.active {
+      border-color: #4a90e2;
+    }
+    .hint-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      margin-top: 3px;
+      flex-shrink: 0;
+    }
+    .hint-dot.green { background: #15781B; }
+    .hint-dot.blue { background: #003088; }
+    .hint-dot.yellow { background: #e68f00; }
+    .hint-move {
+      font-weight: bold;
+      color: #1f2937;
+    }
+    .hint-reason {
+      color: #374151;
+    }
+
+    /* Checkmate / Win Celebration Overlay */
+    #celebrationOverlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 1000;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    #celebrationOverlay.show {
+      opacity: 1;
+    }
+    #celebrationOverlay.fading {
+      opacity: 0;
+    }
+    .celebration-confetti {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 0;
+      height: 0;
+    }
+    .confetti-piece {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      background: var(--color, #facc15);
+      opacity: 0;
+      animation: confettiBurst 1.45s cubic-bezier(0.16, 1, 0.3, 1) var(--delay, 0s) forwards;
+    }
+    .confetti-piece.star {
+      width: auto;
+      height: auto;
+      background: transparent;
+      color: var(--color, #facc15);
+      font-size: 22px;
+      line-height: 1;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    }
+    .celebration-card {
+      position: relative;
+      z-index: 2;
+      padding: 22px 32px;
+      border-radius: 24px;
+      min-width: 260px;
+      max-width: min(380px, calc(100vw - 48px));
+      text-align: center;
+      border: 4px solid #facc15;
+      background: linear-gradient(160deg, #fffef5 0%, #fef3c7 100%);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 30px rgba(250, 204, 21, 0.65);
+      animation: celebrationPop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .celebration-card.celebration-robot {
+      border-color: #a855f7;
+      background: linear-gradient(160deg, #f8fafc 0%, #ede9fe 100%);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), 0 0 28px rgba(168, 85, 247, 0.55);
+    }
+    .celebration-card.celebration-draw {
+      border-color: #38bdf8;
+      background: linear-gradient(160deg, #f0f9ff 0%, #e0f2fe 100%);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 28px rgba(56, 189, 248, 0.55);
+    }
+    #celebrationAvatar {
+      width: 96px;
+      height: 96px;
+      margin: 0 auto 8px;
+      display: block;
+      animation: trophyBounce 0.75s ease-in-out infinite alternate;
+    }
+    #celebrationTitle {
+      font-size: 26px;
+      font-weight: bold;
+      color: #b45309;
+      letter-spacing: 0.5px;
+      margin-bottom: 4px;
+    }
+    .celebration-card.celebration-robot #celebrationTitle {
+      color: #6d28d9;
+    }
+    .celebration-card.celebration-draw #celebrationTitle {
+      color: #0369a1;
+    }
+    #celebrationSubtitle {
+      font-size: 16px;
+      font-weight: bold;
+      color: #374151;
+    }
+
+    @keyframes celebrationPop {
+      0% { transform: scale(0.35); opacity: 0; }
+      65% { transform: scale(1.12); opacity: 1; }
+      85% { transform: scale(0.96); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes trophyBounce {
+      0% { transform: translateY(0) scale(1); }
+      100% { transform: translateY(-8px) scale(1.06); }
+    }
+    @keyframes confettiBurst {
+      0% {
+        transform: translate(-50%, -50%) scale(0.4) rotate(0deg);
+        opacity: 1;
+      }
+      75% {
+        opacity: 1;
+      }
+      100% {
+        transform: translate(calc(-50% + var(--tx, 0px)), calc(-50% + var(--ty, -120px))) scale(1.1) rotate(var(--rot, 360deg));
+        opacity: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Login Screen -->
+  <div id="loginOverlay">
+    <form class="login-card" id="loginForm">
+      <h2>♟️ Chess for Kiddos</h2>
+      <p>Enter your secret trainer pass to play!</p>
+      <div class="login-field">
+        <label for="usernameInput">Trainer Name</label>
+        <input type="text" id="usernameInput" autocomplete="username" placeholder="Username" required />
+      </div>
+      <div class="login-field">
+        <label for="passwordInput">Secret Password</label>
+        <input type="password" id="passwordInput" autocomplete="current-password" placeholder="Password" required />
+      </div>
+      <label class="remember-row">
+        <input type="checkbox" id="rememberInput" checked />
+        Remember me on this device
+      </label>
+      <button type="submit" id="loginBtn">Start Playing!</button>
+      <div id="loginError"></div>
+    </form>
+  </div>
+
+  <!-- Main Game Screen (shown after login) -->
+  <div id="gameContainer" class="hidden">
+    <div class="header-bar">
+      <h1>♟️ Chess for Kiddos</h1>
+      <button id="logoutBtn" title="Lock game">Logout</button>
+    </div>
+    <div id="board"></div>
+
+    <div id="controls">
+      <button id="teachBtn">Teach Me</button>
+      <button id="hintBtn">Hint</button>
+      <button id="aiMoveBtn">AI Move</button>
+      <button id="newGameBtn">New Game</button>
+      <button id="puzzleBtn">Puzzle</button>
+    </div>
+
+    <div id="messageBox">Welcome! Make a move to begin.</div>
+
+    <div id="pieceLegend">
+      <h3>Pokémon Chess Team Guide</h3>
+      <div class="legend-grid">
+        <div class="legend-item">
+          <div class="legend-icons">
+            <img src="./assets/king-white.png" alt="White King Raichu" />
+            <img src="./assets/king-black.png" alt="Black King Gengar" />
+          </div>
+          <div class="legend-text">
+            <div class="legend-role">King</div>
+            <div class="legend-names">Raichu / Gengar</div>
+          </div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-icons">
+            <img src="./assets/queen-white.png" alt="White Queen Pikachu" />
+            <img src="./assets/queen-black.png" alt="Black Queen Haunter" />
+          </div>
+          <div class="legend-text">
+            <div class="legend-role">Queen</div>
+            <div class="legend-names">Pikachu / Haunter</div>
+          </div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-icons">
+            <img src="./assets/rook-white.png" alt="White Rook Gyarados" />
+            <img src="./assets/rook-black.png" alt="Black Rook Onix" />
+          </div>
+          <div class="legend-text">
+            <div class="legend-role">Rook</div>
+            <div class="legend-names">Gyarados / Onix</div>
+          </div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-icons">
+            <img src="./assets/bishop-white.png" alt="White Bishop Ralts" />
+            <img src="./assets/bishop-black.png" alt="Black Bishop Mismagius" />
+          </div>
+          <div class="legend-text">
+            <div class="legend-role">Bishop</div>
+            <div class="legend-names">Ralts / Mismagius</div>
+          </div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-icons">
+            <img src="./assets/knight-white.png" alt="White Knight Rapidash" />
+            <img src="./assets/knight-black.png" alt="Black Knight Zebstrika" />
+          </div>
+          <div class="legend-text">
+            <div class="legend-role">Knight</div>
+            <div class="legend-names">Rapidash / Zebstrika</div>
+          </div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-icons">
+            <img src="./assets/pawn-white.png" alt="White Pawn Pichu" />
+            <img src="./assets/pawn-black.png" alt="Black Pawn Gastly" />
+          </div>
+          <div class="legend-text">
+            <div class="legend-role">Pawn</div>
+            <div class="legend-names">Pichu / Gastly</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Checkmate / Win Celebration Overlay -->
+  <div id="celebrationOverlay" class="hidden" aria-live="polite">
+    <div class="celebration-confetti" id="celebrationConfetti"></div>
+    <div class="celebration-card" id="celebrationCard">
+      <img id="celebrationAvatar" src="./assets/king-white.png" alt="Winner Pokémon" />
+      <div id="celebrationTitle">CHECKMATE! YOU WIN!</div>
+      <div id="celebrationSubtitle">Awesome job, Chess Master!</div>
+    </div>
+  </div>
+
+  <!-- Load your module app -->
+  <script type="module" src="index.js"></script>
+</body>
+</html>

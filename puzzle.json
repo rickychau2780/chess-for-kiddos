@@ -1,0 +1,63 @@
+[
+    {
+      "id": 1,
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1",
+      "goal": "Win a pawn",
+      "hint": "Move your rook or queen to make a gentle attack."
+    },
+    {
+      "id": 2,
+      "fen": "8/8/8/8/8/8/5K2/6R1 w - - 0 1",
+      "goal": "Mate in 1",
+      "hint": "Your rook can help your king finish the game."
+    },
+    {
+      "id": 3,
+      "fen": "8/8/8/8/8/2k5/5K2/8 w - - 0 1",
+      "goal": "Put the king in check",
+      "hint": "Try moving your king closer to help."
+    },
+    {
+      "id": 4,
+      "fen": "8/8/8/8/8/8/4K3/5Q2 w - - 0 1",
+      "goal": "Win the queen",
+      "hint": "Your queen can make a friendly attack."
+    },
+    {
+      "id": 5,
+      "fen": "8/8/8/8/8/8/5N2/6K1 w - - 0 1",
+      "goal": "Fork the king and rook",
+      "hint": "Knights like to jump to special squares."
+    },
+    {
+      "id": 6,
+      "fen": "8/8/8/8/8/8/5B2/6K1 w - - 0 1",
+      "goal": "Check the king",
+      "hint": "Your bishop moves in gentle diagonal lines."
+    },
+    {
+      "id": 7,
+      "fen": "8/8/8/8/8/8/4Q3/6K1 w - - 0 1",
+      "goal": "Mate in 1",
+      "hint": "Your queen is very strong — look for a close square."
+    },
+    {
+      "id": 8,
+      "fen": "8/8/8/8/8/8/5K2/4R3 w - - 0 1",
+      "goal": "Trap the king",
+      "hint": "Your rook can cut off escape squares."
+    },
+    {
+      "id": 9,
+      "fen": "8/8/8/8/8/8/5K2/3N4 w - - 0 1",
+      "goal": "Find a fork",
+      "hint": "Knights jump in an L shape — look for two targets."
+    },
+    {
+      "id": 10,
+      "fen": "8/8/8/8/8/8/5K2/2B5 w - - 0 1",
+      "goal": "Win a piece",
+      "hint": "Your bishop can make a gentle diagonal attack."
+    }
+  ]
+  
