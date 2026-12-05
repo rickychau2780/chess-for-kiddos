@@ -285,7 +285,7 @@ test.describe('Chess for Kiddos E2E Tests', () => {
 
     // Visual arrow rendered on board
     const arrowParts = page.locator('#board svg.cg-shapes g > *');
-    expect(await arrowParts.count()).toBeGreaterThan(0);
+    await expect(arrowParts).not.toHaveCount(0);
 
     await page.locator('#gameContainer').screenshot({
       path: 'test-results/hint-arrows.png',
@@ -300,6 +300,102 @@ test.describe('Chess for Kiddos E2E Tests', () => {
     await expect(hintItems.first()).toBeVisible({ timeout: 15000 });
     const startHintText = await page.locator('#messageBox').innerText();
     expect(startHintText).toMatch(/Pichu \(Pawn\)|Rapidash \(Knight\)/);
-    expect(await arrowParts.count()).toBeGreaterThan(0);
+    await expect(arrowParts).not.toHaveCount(0);
+  });
+
+  test('should support Adventure Map scenery, Pokémon stories, 2-stage hints, 4 levels, and stars', async ({ page }) => {
+    async function clickSquare(boardBox, sq) {
+      const fileIdx = 'abcdefgh'.indexOf(sq[0]);
+      const rankIdx = 8 - Number(sq[1]);
+      await page.mouse.click(
+        boardBox.x + boardBox.width * ((fileIdx + 0.5) / 8),
+        boardBox.y + boardBox.height * ((rankIdx + 0.5) / 8)
+      );
+    }
+
+    await page.goto('/');
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+    await expect(page.locator('#board cg-board')).toBeVisible();
+
+    // Mixed Adventure Map scenery & Classic toggle
+    await expect(page.locator('#boardStage')).toHaveClass(/map-theme/);
+    await expect(page.locator('#boardScenery .terrain-sq')).toHaveCount(64);
+    expect(await page.locator('#boardScenery .terrain-sq.biome-mountain').count()).toBeGreaterThan(0);
+    expect(await page.locator('#boardScenery .terrain-sq.biome-forest').count()).toBeGreaterThan(0);
+    expect(await page.locator('#boardScenery .terrain-sq.biome-ocean').count()).toBeGreaterThan(0);
+    expect(await page.locator('#boardScenery .terrain-decal').count()).toBeGreaterThan(0);
+    // Starting White Queen on d1 hides its decal; empty d3 keeps its decal visible
+    await expect(page.locator('#boardScenery .terrain-sq[data-sq="d1"]')).toHaveClass(/has-piece/);
+    await expect(page.locator('#boardScenery .terrain-sq[data-sq="d3"]')).not.toHaveClass(/has-piece/);
+
+    await page.click('#boardThemeBtn');
+    await expect(page.locator('#boardStage')).not.toHaveClass(/map-theme/);
+    await expect(page.locator('#boardThemeBtn')).toContainText('Classic Board');
+    await page.click('#boardThemeBtn');
+    await expect(page.locator('#boardStage')).toHaveClass(/map-theme/);
+    await expect(page.locator('#boardThemeBtn')).toContainText('Map Board');
+
+    for (const level of ['easy', 'medium', 'challenging', 'hard']) {
+      await expect(page.locator(`.level-btn[data-level="${level}"]`)).toBeVisible();
+    }
+    await expect(page.locator('#puzzleStars')).toHaveText('⭐ 0 / 36 solved');
+
+    // Switch to Hard (Mate in 2) -> shows Pokémon Story without tactical clue yet
+    await page.click('.level-btn[data-level="hard"]');
+    await expect(page.locator('#puzzleLevelDesc')).toContainText('Hard #1/9');
+    await expect(page.locator('#messageBox')).toContainText('Climbing Mt. Moon');
+    await expect(page.locator('#messageBox')).toContainText('Mate in 2');
+    await expect(page.locator('#messageBox')).not.toContainText('Story Clue:');
+
+    const boardBox = await page.locator('#board cg-board').boundingBox();
+    expect(boardBox).not.toBeNull();
+
+    // Wrong move gently undoes itself
+    await clickSquare(boardBox, 'g1');
+    await clickSquare(boardBox, 'h1');
+    await expect(page.locator('#messageBox')).toContainText('Good try!');
+    await page.waitForTimeout(700);
+
+    // Progressive Hint Tap 1 -> Story Clue only (0 arrows)
+    const arrowParts = page.locator('#board svg.cg-shapes g > *');
+    await page.click('#hintBtn');
+    await expect(page.locator('#messageBox')).toContainText('Story Clue:');
+    await expect(arrowParts).toHaveCount(0);
+
+    // Progressive Hint Tap 2 -> Exact green arrow + move instruction
+    await page.click('#hintBtn');
+    const hintItem = page.locator('#messageBox .hint-item').first();
+    await expect(hintItem).toBeVisible();
+    await expect(hintItem).toContainText('b5 → b7');
+    await expect(arrowParts).not.toHaveCount(0);
+
+    // Play move 1 (b5 -> b7), watch scripted Black reply (g7 -> g8), then finish (a6 -> a8)
+    await clickSquare(boardBox, 'b5');
+    await clickSquare(boardBox, 'b7');
+    await expect(page.locator('#messageBox')).toHaveText('Awesome! Now make the finishing move!', { timeout: 5000 });
+
+    await clickSquare(boardBox, 'a6');
+    await clickSquare(boardBox, 'a8');
+    await expect(page.locator('#celebrationOverlay')).toBeVisible();
+    await expect(page.locator('#celebrationTitle')).toContainText('CHECKMATE! YOU WIN!');
+    await expect(page.locator('#puzzleStars')).toHaveText('⭐ 1 / 36 solved');
+
+    // Switch to Challenging (2-move Knight Fork)
+    await page.click('.level-btn[data-level="challenging"]');
+    await expect(page.locator('#puzzleLevelDesc')).toContainText('Challenging #1/9');
+    await expect(page.locator('#messageBox')).toContainText('Castle Gate Fork');
+    await expect(page.locator('#messageBox')).toContainText('Win the Rook');
+
+    await clickSquare(boardBox, 'b5');
+    await clickSquare(boardBox, 'c7');
+    await expect(page.locator('#messageBox')).toHaveText('Awesome! Now make the finishing move!', { timeout: 5000 });
+
+    await clickSquare(boardBox, 'c7');
+    await clickSquare(boardBox, 'a8');
+    await expect(page.locator('#celebrationOverlay')).toBeVisible();
+    await expect(page.locator('#celebrationTitle')).toContainText('PUZZLE SOLVED! ⭐');
+    await expect(page.locator('#puzzleStars')).toHaveText('⭐ 2 / 36 solved');
   });
 });

@@ -32,11 +32,16 @@ The app feels like a native iPad app when added to the Home Screen.
 - `puzzles.json` — optional puzzle pack  
 
 ### Backend (Google Cloud Functions)
-Generate `APP_AUTH_HASH` into `.env` with `node backend/set-auth.js <username> <password>`, then load env vars (`set -a; source .env; set +a`) before deploying:
-cd backend/ai-move;gcloud functions deploy ai-move   --runtime=nodejs22   --trigger-http   --allow-unauthenticated --max-instances=2   --set-env-vars=GEMINI_API_KEY=$GEMINI_API_KEY,APP_AUTH_HASH=$APP_AUTH_HASH; cd ../..
-cd backend/hint;gcloud functions deploy hint   --runtime=nodejs22   --trigger-http   --allow-unauthenticated --max-instances=2   --set-env-vars=GEMINI_API_KEY=$GEMINI_API_KEY,APP_AUTH_HASH=$APP_AUTH_HASH; cd ../..      
-cd backend/puzzle;gcloud functions deploy puzzle   --runtime=nodejs22   --trigger-http   --allow-unauthenticated --max-instances=2   --set-env-vars=GEMINI_API_KEY=$GEMINI_API_KEY,APP_AUTH_HASH=$APP_AUTH_HASH; cd ../.. 
-cd backend/teach;gcloud functions deploy teach   --runtime=nodejs22   --trigger-http   --allow-unauthenticated --max-instances=2   --set-env-vars=GEMINI_API_KEY=$GEMINI_API_KEY,APP_AUTH_HASH=$APP_AUTH_HASH; cd ../.. 
+Recommended: generate `APP_AUTH_HASH` with `node backend/set-auth.js <username> <password>`, then run `./backend/deploy.sh` (deploys all 4 Gen 1 functions to `chess-for-kiddos` with `--max-instances=2`, `.env` secrets, and automatic Artifact Registry image cleanup):
+
+```bash
+./backend/deploy.sh
+```
+
+Or deploy a single function with `./backend/deploy.sh`:
+```bash
+./backend/deploy.sh teach
+```
 
 Endpoints:
 - `POST /teach` — explain position  
@@ -79,7 +84,12 @@ npm install @google/generative-ai
 ### Deploy an endpoint
 ```bash
 gcloud functions deploy teach \
-  --runtime=nodejs20 \
+  --project=chess-for-kiddos \
+  --no-gen2 \
+  --region=us-central1 \
+  --runtime=nodejs22 \
+  --source=backend/teach \
+  --entry-point=teach \
   --trigger-http \
   --allow-unauthenticated --max-instances=2 \
   --set-env-vars=GEMINI_API_KEY=YOUR_KEY,APP_AUTH_HASH=YOUR_AUTH_HASH

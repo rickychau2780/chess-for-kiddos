@@ -1,6 +1,45 @@
 const crypto = require('crypto');
 const functions = require('@google-cloud/functions-framework');
-const { GoogleGenerativeAI } = require("@google/generative-ai");
+const PUZZLES = require('./puzzles.json');
+
+const LEVEL_ALIASES = {
+  easy: 'easy',
+  beginner: 'easy',
+  medium: 'medium',
+  challenging: 'challenging',
+  intermediate: 'challenging',
+  hard: 'hard',
+  difficult: 'hard',
+};
+
+const LEVEL_LABELS = {
+  easy: 'Easy',
+  medium: 'Medium',
+  challenging: 'Challenging',
+  hard: 'Hard',
+};
+
+const PUZZLES_BY_LEVEL = {
+  easy: [],
+  medium: [],
+  challenging: [],
+  hard: [],
+};
+
+for (const puzzle of PUZZLES) {
+  if (PUZZLES_BY_LEVEL[puzzle.level]) {
+    PUZZLES_BY_LEVEL[puzzle.level].push(puzzle);
+  }
+}
+
+for (const level of Object.keys(PUZZLES_BY_LEVEL)) {
+  PUZZLES_BY_LEVEL[level].sort((a, b) => (a.rating || 0) - (b.rating || 0));
+}
+
+function normalizeLevel(rawLevel) {
+  const key = String(rawLevel || 'easy').trim().toLowerCase();
+  return LEVEL_ALIASES[key] || 'easy';
+}
 
 const AUTH_SALT = "chess-for-kiddos-v1";
 const PROD_ALLOWED_ORIGINS = ['https://rickychau2780.github.io'];
@@ -131,38 +170,34 @@ async function enforceRequestSecurity(req, res) {
   return 'ok';
 }
 
-async function generateWithFallback(genAI, prompt) {
-  const attempts = [
-    {
-      model: "gemini-flash-lite-latest",
-      generationConfig: {},
-      timeout: 5000
-    },
-    {
-      model: "gemini-2.5-flash",
-      generationConfig: { thinkingConfig: { thinkingBudget: 0 } },
-      timeout: 4000
-    }
-  ];
-
-  for (let i = 0; i < attempts.length; i++) {
-    const { model: modelName, generationConfig, timeout } = attempts[i];
-    const t0 = Date.now();
-    try {
-      const model = genAI.getGenerativeModel(
-        { model: modelName, generationConfig },
-        { timeout }
-      );
-      const res = await model.generateContent(prompt);
-      console.log(`[gemini] ${modelName} succeeded in ${Date.now() - t0}ms`);
-      return res;
-    } catch (err) {
-      console.warn(`[gemini] ${modelName} failed in ${Date.now() - t0}ms: ${err.message}`);
-      if (i === attempts.length - 1) {
-        throw err;
-      }
+function selectPuzzle({ level, excludeIds, puzzleId }) {
+  if (puzzleId) {
+    const requested = PUZZLES.find(p => p.id === String(puzzleId).trim());
+    if (requested) {
+      const levelList = PUZZLES_BY_LEVEL[requested.level] || PUZZLES;
+      const idx = levelList.findIndex(p => p.id === requested.id);
+      return {
+        puzzle: requested,
+        indexInLevel: idx >= 0 ? idx + 1 : 1,
+        totalInLevel: levelList.length,
+      };
     }
   }
+
+  const normalizedLevel = normalizeLevel(level);
+  const pool = PUZZLES_BY_LEVEL[normalizedLevel] || PUZZLES_BY_LEVEL.easy;
+  const excluded = new Set(Array.isArray(excludeIds) ? excludeIds.map(String) : []);
+
+  let idx = pool.findIndex(p => !excluded.has(p.id));
+  if (idx === -1) {
+    idx = 0;
+  }
+
+  return {
+    puzzle: pool[idx],
+    indexInLevel: idx + 1,
+    totalInLevel: pool.length,
+  };
 }
 
 functions.http('puzzle', async (req, res) => {
@@ -171,37 +206,23 @@ functions.http('puzzle', async (req, res) => {
   }
 
   try {
-    const level = req.body?.level || "easy";
+    const level = normalizeLevel(req.body?.level);
+    const excludeIds = req.body?.excludeIds;
+    const puzzleId = req.body?.puzzleId;
 
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const { puzzle, indexInLevel, totalInLevel } = selectPuzzle({
+      level,
+      excludeIds,
+      puzzleId,
+    });
 
-    const prompt = `
-Create a simple chess puzzle appropriate for a 6-year-old.
-Level: ${level}
-
-Return valid JSON only (no markdown code fences) with:
-- fen
-- goal
-- hint
-
-Keep the language gentle and encouraging.
-    `;
-
-    let puzzle = {
-      fen: "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
-      goal: "Mate in 1",
-      hint: "Your rook can jump to the top row to checkmate the king!"
-    };
-    try {
-      const result = await generateWithFallback(genAI, prompt);
-      const rawText = result.response.text().trim();
-      const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-      puzzle = JSON.parse(cleaned);
-    } catch (geminiErr) {
-      console.warn("Gemini puzzle failed, using local fallback:", geminiErr.message);
-    }
-
-    res.json(puzzle);
+    res.json({
+      ...puzzle,
+      levelLabel: LEVEL_LABELS[puzzle.level] || 'Easy',
+      indexInLevel,
+      totalInLevel,
+      totalPuzzles: PUZZLES.length,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Internal server error" });
