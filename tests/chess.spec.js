@@ -22,6 +22,21 @@ function loadEnvCredentials() {
 const { username: TEST_USERNAME, password: TEST_PASSWORD } = loadEnvCredentials();
 
 test.describe('Chess for Kiddos E2E Tests', () => {
+  async function clickSquare(page, sq) {
+    const boardLoc = page.locator('#board cg-board');
+    await boardLoc.scrollIntoViewIfNeeded();
+    const box = await boardLoc.boundingBox();
+    expect(box).not.toBeNull();
+    const fileIdx = 'abcdefgh'.indexOf(sq[0]);
+    const rankIdx = 8 - Number(sq[1]);
+    await boardLoc.click({
+      position: {
+        x: box.width * ((fileIdx + 0.5) / 8),
+        y: box.height * ((rankIdx + 0.5) / 8),
+      },
+    });
+  }
+
   test('should reject invalid login and allow valid login', async ({ page }) => {
     await page.goto('/');
 
@@ -304,15 +319,6 @@ test.describe('Chess for Kiddos E2E Tests', () => {
   });
 
   test('should support Adventure Map scenery, Pokémon stories, 2-stage hints, 4 levels, and stars', async ({ page }) => {
-    async function clickSquare(boardBox, sq) {
-      const fileIdx = 'abcdefgh'.indexOf(sq[0]);
-      const rankIdx = 8 - Number(sq[1]);
-      await page.mouse.click(
-        boardBox.x + boardBox.width * ((fileIdx + 0.5) / 8),
-        boardBox.y + boardBox.height * ((rankIdx + 0.5) / 8)
-      );
-    }
-
     await page.goto('/');
     await page.fill('#usernameInput', TEST_USERNAME);
     await page.fill('#passwordInput', TEST_PASSWORD);
@@ -349,12 +355,9 @@ test.describe('Chess for Kiddos E2E Tests', () => {
     await expect(page.locator('#messageBox')).toContainText('Mate in 2');
     await expect(page.locator('#messageBox')).not.toContainText('Story Clue:');
 
-    const boardBox = await page.locator('#board cg-board').boundingBox();
-    expect(boardBox).not.toBeNull();
-
     // Wrong move gently undoes itself
-    await clickSquare(boardBox, 'g1');
-    await clickSquare(boardBox, 'h1');
+    await clickSquare(page, 'g1');
+    await clickSquare(page, 'h1');
     await expect(page.locator('#messageBox')).toContainText('Good try!');
     await page.waitForTimeout(700);
 
@@ -372,12 +375,12 @@ test.describe('Chess for Kiddos E2E Tests', () => {
     await expect(arrowParts).not.toHaveCount(0);
 
     // Play move 1 (b5 -> b7), watch scripted Black reply (g7 -> g8), then finish (a6 -> a8)
-    await clickSquare(boardBox, 'b5');
-    await clickSquare(boardBox, 'b7');
+    await clickSquare(page, 'b5');
+    await clickSquare(page, 'b7');
     await expect(page.locator('#messageBox')).toHaveText('Awesome! Now make the finishing move!', { timeout: 5000 });
 
-    await clickSquare(boardBox, 'a6');
-    await clickSquare(boardBox, 'a8');
+    await clickSquare(page, 'a6');
+    await clickSquare(page, 'a8');
     await expect(page.locator('#celebrationOverlay')).toBeVisible();
     await expect(page.locator('#celebrationTitle')).toContainText('CHECKMATE! YOU WIN!');
     await expect(page.locator('#puzzleStars')).toHaveText('⭐ 1 / 36 solved');
@@ -388,14 +391,94 @@ test.describe('Chess for Kiddos E2E Tests', () => {
     await expect(page.locator('#messageBox')).toContainText('Castle Gate Fork');
     await expect(page.locator('#messageBox')).toContainText('Win the Rook');
 
-    await clickSquare(boardBox, 'b5');
-    await clickSquare(boardBox, 'c7');
+    await clickSquare(page, 'b5');
+    await clickSquare(page, 'c7');
     await expect(page.locator('#messageBox')).toHaveText('Awesome! Now make the finishing move!', { timeout: 5000 });
 
-    await clickSquare(boardBox, 'c7');
-    await clickSquare(boardBox, 'a8');
+    await clickSquare(page, 'c7');
+    await clickSquare(page, 'a8');
     await expect(page.locator('#celebrationOverlay')).toBeVisible();
     await expect(page.locator('#celebrationTitle')).toContainText('PUZZLE SOLVED! ⭐');
     await expect(page.locator('#puzzleStars')).toHaveText('⭐ 2 / 36 solved');
+  });
+
+  test('should support 2 Players mode, selectable Bot levels, and Puzzle Chapters index navigation', async ({ page }) => {
+    await page.goto('/');
+    await page.fill('#usernameInput', TEST_USERNAME);
+    await page.fill('#passwordInput', TEST_PASSWORD);
+    await page.click('#loginBtn');
+    await expect(page.locator('#board cg-board')).toBeVisible();
+
+    // Defaults: vs Robot + Gentle level
+    await expect(page.locator('.mode-btn[data-mode="bot"]')).toHaveClass(/active/);
+    await expect(page.locator('#botLevelGroup')).toBeVisible();
+    await expect(page.locator('.bot-level-btn[data-bot-level="beginner"]')).toHaveClass(/active/);
+
+    // Switch to 2 Players mode -> hides bot levels & allows human moves for both White and Black
+    await page.click('.mode-btn[data-mode="pvp"]');
+    await expect(page.locator('.mode-btn[data-mode="pvp"]')).toHaveClass(/active/);
+    await expect(page.locator('#botLevelGroup')).toBeHidden();
+
+    await clickSquare(page, 'e2');
+    await clickSquare(page, 'e4');
+    await expect(page.locator('#messageBox')).toHaveText("Black's turn! (Team Gengar)");
+    await page.waitForTimeout(500);
+    await expect(page.locator('#messageBox')).toHaveText("Black's turn! (Team Gengar)");
+
+    // Hints work for Black in 2 Players mode too
+    await page.click('#hintBtn');
+    await expect(page.locator('#messageBox .hint-item').first()).toBeVisible({ timeout: 15000 });
+    const blackHintText = await page.locator('#messageBox').innerText();
+    expect(blackHintText).toMatch(/Gastly \(Pawn\)|Zebstrika \(Knight\)/);
+
+    // Human plays Black move e7 -> e5
+    await clickSquare(page, 'e7');
+    await clickSquare(page, 'e5');
+    await expect(page.locator('#messageBox')).toHaveText("White's turn! (Team Raichu)");
+
+    // Switch back to vs Robot, select Easy bot level, and verify /ai-move receives level="easy"
+    await page.click('.mode-btn[data-mode="bot"]');
+    await expect(page.locator('#botLevelGroup')).toBeVisible();
+    await page.click('.bot-level-btn[data-bot-level="easy"]');
+    await expect(page.locator('.bot-level-btn[data-bot-level="easy"]')).toHaveClass(/active/);
+    await page.click('#newGameBtn');
+    await expect(page.locator('#messageBox')).toHaveText('New game! Good luck.');
+
+    const aiReqPromise = page.waitForRequest(
+      req => req.url().includes('/ai-move') && req.method() === 'POST'
+    );
+    await clickSquare(page, 'e2');
+    await clickSquare(page, 'e4');
+    const aiReq = await aiReqPromise;
+    expect(aiReq.postDataJSON().level).toBe('easy');
+    await expect(page.locator('#messageBox')).toHaveText('I played a move. Your turn!', { timeout: 10000 });
+
+    // Puzzle Chapters index displays all 9 titled Easy chapters with unfinished stars
+    await expect(page.locator('#chapterHeading')).toHaveText('📖 Easy Chapters (0/9 ⭐)');
+    const chapters = page.locator('#puzzleChapterList .chapter-btn');
+    await expect(chapters).toHaveCount(9);
+    const ch4 = page.locator('#puzzleChapterList .chapter-btn[data-puzzle-id="easy-4"]');
+    await expect(ch4).toContainText('4. The Wandering Shadow');
+    await expect(ch4).toContainText('☆');
+
+    // Jump directly to Chapter 4 and solve it -> star turns gold & level progress updates to 1/9
+    await ch4.click();
+    await expect(page.locator('#puzzleLevelDesc')).toContainText('Easy #4/9');
+    await expect(page.locator('#messageBox')).toContainText('The Wandering Shadow');
+
+    await clickSquare(page, 'd2');
+    await clickSquare(page, 'd5');
+    await expect(page.locator('#celebrationOverlay')).toBeVisible();
+    await expect(page.locator('#celebrationTitle')).toContainText('PUZZLE SOLVED! ⭐');
+    await expect(ch4).toHaveClass(/solved/);
+    await expect(ch4).toContainText('⭐');
+    await expect(page.locator('[data-level-progress="easy"]')).toHaveText('1/9');
+    await expect(page.locator('#chapterHeading')).toHaveText('📖 Easy Chapters (1/9 ⭐)');
+
+    // Next Unfinished jumps to an unfinished chapter (#5 Cliffside Ambush)
+    await page.click('#nextUnsolvedBtn');
+    await expect(page.locator('#puzzleLevelDesc')).toContainText('Easy #5/9');
+    await expect(page.locator('#messageBox')).toContainText('Cliffside Ambush');
+    await expect(page.locator('#puzzleChapterList .chapter-btn[data-puzzle-id="easy-5"]')).toHaveClass(/current/);
   });
 });

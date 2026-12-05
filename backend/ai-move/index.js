@@ -197,19 +197,87 @@ function evalBoard(chess, color) {
   return score;
 }
 
+function normalizeBotLevel(rawLevel) {
+  const key = String(rawLevel || 'medium').trim().toLowerCase();
+  if (key === 'beginner' || key === 'gentle') return 'beginner';
+  if (key === 'easy') return 'easy';
+  if (key === 'hard' || key === 'master') return 'hard';
+  return 'medium';
+}
+
+function getPieceValue(type) {
+  return PIECE_VALUES[type] || 0;
+}
+
 /**
- * Pick a local 2-ply heuristic UCI move when remote models fail or time out.
- * @param {Chess} chess
- * @returns {string}
+ * Gentle (~400 Elo) level for young kids: avoids immediate checkmate when possible
+ * and mostly plays quiet non-capturing moves from lower/mid scores.
  */
-function pickFallbackMove(chess) {
+function pickBeginnerMove(chess) {
   const aiColor = chess.turn();
-  const verboseMoves = chess.moves({ verbose: true });
+  const candidates = [];
 
-  let bestMove = verboseMoves[0];
-  let bestScore = -Infinity;
+  for (const m of chess.moves({ verbose: true })) {
+    chess.move(m);
+    const givesMate = chess.isCheckmate();
+    const score = givesMate ? 1000 : evalBoard(chess, aiColor);
+    chess.undo();
+    candidates.push({
+      uci: `${m.from}${m.to}${m.promotion || ''}`,
+      isQuiet: !m.captured && !m.promotion && !givesMate,
+      givesMate,
+      score,
+    });
+  }
 
-  for (const m of verboseMoves) {
+  const nonMates = candidates.filter(c => !c.givesMate);
+  const pool = nonMates.length > 0 ? nonMates : candidates;
+  const quietMoves = pool.filter(c => c.isQuiet);
+  if (quietMoves.length > 0 && Math.random() < 0.75) {
+    quietMoves.sort((a, b) => a.score - b.score);
+    const sliceLimit = Math.max(1, Math.ceil(quietMoves.length * 0.7));
+    const lowerMid = quietMoves.slice(0, sliceLimit);
+    return lowerMid[Math.floor(Math.random() * lowerMid.length)].uci;
+  }
+
+  return pool[Math.floor(Math.random() * pool.length)].uci;
+}
+
+/**
+ * Easy (~650 Elo) level: shallow 1-ply scoring with high randomness so kids can win tactics.
+ */
+function pickEasyMove(chess) {
+  const aiColor = chess.turn();
+  const scored = [];
+
+  for (const m of chess.moves({ verbose: true })) {
+    chess.move(m);
+    let score;
+    if (chess.isCheckmate()) {
+      score = 1000;
+    } else if (chess.isDraw()) {
+      score = 0;
+    } else {
+      const capBonus = m.captured ? 0.5 * getPieceValue(m.captured) : 0;
+      score = 0.5 * evalBoard(chess, aiColor) + capBonus;
+      if (CENTER_SQUARES.has(m.to)) score += 0.25;
+      if (m.piece === 'n' || m.piece === 'b') score += 0.1;
+      score += Math.random() * 4.0;
+    }
+    chess.undo();
+    scored.push({ uci: `${m.from}${m.to}${m.promotion || ''}`, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const topN = Math.min(4, scored.length);
+  return scored[Math.floor(Math.random() * topN)].uci;
+}
+
+function scoreTwoPlyMoves(chess, randomSpread) {
+  const aiColor = chess.turn();
+  const scored = [];
+
+  for (const m of chess.moves({ verbose: true })) {
     chess.move(m);
     let score;
     if (chess.isCheckmate()) {
@@ -231,17 +299,66 @@ function pickFallbackMove(chess) {
       if (CENTER_SQUARES.has(m.to)) score += 0.35;
       if (m.san.includes('+')) score += 0.2;
       if (m.piece === 'n' || m.piece === 'b') score += 0.15;
-      score += Math.random() * 0.25;
+      score += Math.random() * randomSpread;
     }
     chess.undo();
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestMove = m;
-    }
+    scored.push({ uci: `${m.from}${m.to}${m.promotion || ''}`, score });
   }
 
-  return `${bestMove.from}${bestMove.to}${bestMove.promotion || ''}`;
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
+}
+
+/**
+ * Medium (~1000 Elo) level: 2-ply tactical check with occasional human-like inaccuracy.
+ */
+function pickMediumMove(chess) {
+  const scored = scoreTwoPlyMoves(chess, 1.4);
+  const topN = Math.min(3, scored.length);
+  if (Math.random() < 0.65 || topN === 1) {
+    return scored[0].uci;
+  }
+  return scored[Math.floor(Math.random() * topN)].uci;
+}
+
+/**
+ * Hard local fallback: full-strength 2-ply minimax check.
+ */
+function pickStrongFallbackMove(chess) {
+  const scored = scoreTwoPlyMoves(chess, 0.2);
+  return scored[0].uci;
+}
+
+async function pickMoveForLevel(chess, level, fen, legalMoves) {
+  if (level === 'beginner') {
+    return { move: pickBeginnerMove(chess), model: 'bot-beginner' };
+  }
+  if (level === 'easy') {
+    return { move: pickEasyMove(chess), model: 'bot-easy' };
+  }
+  if (level === 'medium') {
+    return { move: pickMediumMove(chess), model: 'bot-medium' };
+  }
+
+  let selectedMove = pickStrongFallbackMove(chess);
+  let usedModel = 'bot-hard';
+  if (process.env.GEMINI_API_KEY) {
+    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const prompt = `FEN: ${fen}\nLegal UCI: ${legalMoves.join(' ')}\nPick the strongest legal UCI move only:`;
+    try {
+      const { res: result, modelName } = await generateWithFallback(genAI, prompt);
+      const raw = result.response.text().trim();
+      const uciMatch = raw.match(/[a-h][1-8][a-h][1-8][qrbn]?/);
+      const candidate = uciMatch ? uciMatch[0] : raw;
+      if (legalMoves.includes(candidate)) {
+        selectedMove = candidate;
+        usedModel = modelName;
+      }
+    } catch (geminiErr) {
+      console.warn("Gemini AI-move failed, using hard fallback move:", geminiErr.message);
+    }
+  }
+  return { move: selectedMove, model: usedModel };
 }
 
 functions.http('ai-move', async (req, res) => {
@@ -251,6 +368,7 @@ functions.http('ai-move', async (req, res) => {
 
   try {
     const fen = req.body?.fen;
+    const level = normalizeBotLevel(req.body?.level);
 
     if (!fen) {
       return res.status(400).json({ error: "Missing FEN" });
@@ -262,27 +380,10 @@ functions.http('ai-move', async (req, res) => {
       return res.status(400).json({ error: "Game over / no legal moves" });
     }
 
-    const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+    const { move: selectedMove, model: usedModel } = await pickMoveForLevel(chess, level, fen, legalMoves);
 
-    const prompt = `FEN: ${fen}\nLegal UCI: ${legalMoves.join(' ')}\nPick one good legal UCI move only:`;
-
-    let selectedMove = pickFallbackMove(chess);
-    let usedModel = "local-fallback";
-    try {
-      const { res: result, modelName } = await generateWithFallback(genAI, prompt);
-      const raw = result.response.text().trim();
-      const uciMatch = raw.match(/[a-h][1-8][a-h][1-8][qrbn]?/);
-      const candidate = uciMatch ? uciMatch[0] : raw;
-      if (legalMoves.includes(candidate)) {
-        selectedMove = candidate;
-        usedModel = modelName;
-      }
-    } catch (geminiErr) {
-      console.warn("Gemini AI-move failed, using local fallback move:", geminiErr.message);
-    }
-
-    console.log(`[ai-move] turn=${chess.turn()} move=${selectedMove} model=${usedModel}`);
-    res.json({ move: selectedMove, model: usedModel });
+    console.log(`[ai-move] turn=${chess.turn()} level=${level} move=${selectedMove} model=${usedModel}`);
+    res.json({ move: selectedMove, model: usedModel, level });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Internal server error" });

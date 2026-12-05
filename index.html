@@ -136,6 +136,69 @@
       opacity: 0.6;
       cursor: not-allowed;
     }
+    #modeBar {
+      margin: 10px auto 0;
+      width: min(560px, calc(100vw - 40px));
+      box-sizing: border-box;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 14px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+    }
+    .mode-group,
+    .bot-level-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .bot-level-group {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .bot-level-label {
+      font-size: 13px;
+      font-weight: bold;
+      color: #475569;
+      margin-right: 2px;
+    }
+    .mode-btn,
+    .bot-level-btn {
+      font-size: 14px;
+      font-weight: bold;
+      padding: 7px 12px;
+      margin: 0;
+      border-radius: 10px;
+      border: 2px solid #cbd5e1;
+      background: #f1f5f9;
+      color: #1e293b;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+      transition: transform 0.1s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    .mode-btn:hover,
+    .bot-level-btn:hover {
+      background: #e2e8f0;
+    }
+    .mode-btn.active {
+      background: #0284c7;
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.9);
+      transform: translateY(-1px);
+    }
+    .mode-btn[data-mode="pvp"].active {
+      background: #ec4899;
+    }
+    .bot-level-btn.active {
+      color: #fff;
+      border-color: rgba(255, 255, 255, 0.9);
+      transform: translateY(-1px);
+    }
+    .bot-level-btn[data-bot-level="beginner"].active { background: #10b981; }
+    .bot-level-btn[data-bot-level="easy"].active     { background: #22c55e; }
+    .bot-level-btn[data-bot-level="medium"].active   { background: #f59e0b; }
+    .bot-level-btn[data-bot-level="hard"].active     { background: #ef4444; }
     #puzzleBar {
       margin: 10px auto 0;
       width: min(560px, calc(100vw - 40px));
@@ -175,6 +238,19 @@
     .level-btn[data-level="medium"].active { background: #2563eb; }
     .level-btn[data-level="challenging"].active { background: #ea580c; }
     .level-btn[data-level="hard"].active { background: #7c3aed; }
+    .level-btn.all-solved {
+      border-color: #f59e0b;
+    }
+    .level-progress {
+      font-size: 11px;
+      margin-left: 4px;
+      background: rgba(15, 23, 42, 0.08);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+    .level-btn.active .level-progress {
+      background: rgba(255, 255, 255, 0.24);
+    }
     .puzzle-status {
       display: flex;
       flex-wrap: wrap;
@@ -194,6 +270,96 @@
       border-radius: 999px;
       border: 1px solid #fcd34d;
       white-space: nowrap;
+    }
+    #chapterSection {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      text-align: left;
+    }
+    .chapter-header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    #chapterHeading {
+      font-size: 13px;
+      font-weight: bold;
+      color: #1e293b;
+    }
+    .chapter-nav-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .chapter-nav-btn {
+      font-size: 12px;
+      font-weight: bold;
+      padding: 4px 8px;
+      margin: 0;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      box-shadow: none;
+    }
+    .chapter-nav-btn:hover {
+      background: #e2e8f0;
+    }
+    .chapter-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+    @media (max-width: 460px) {
+      .chapter-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .chapter-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: bold;
+      padding: 6px 8px;
+      margin: 0;
+      border-radius: 9px;
+      border: 2px solid #e2e8f0;
+      background: #f8fafc;
+      color: #334155;
+      box-shadow: none;
+      text-align: left;
+      min-width: 0;
+    }
+    .chapter-btn:hover {
+      background: #e2e8f0;
+    }
+    .chapter-btn.solved {
+      background: #fef9c3;
+      border-color: #fde047;
+      color: #713f12;
+    }
+    .chapter-btn.solved:hover {
+      background: #fef08a;
+    }
+    .chapter-btn.current {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+    }
+    .chapter-star {
+      flex-shrink: 0;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .chapter-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
     }
     #messageBox {
       margin: 14px auto 0;
@@ -515,6 +681,11 @@
       background: linear-gradient(160deg, #fffbeb 0%, #fde68a 100%);
       box-shadow: 0 14px 40px rgba(0, 0, 0, 0.4), 0 0 30px rgba(245, 158, 11, 0.65);
     }
+    .celebration-card.celebration-pvp-black {
+      border-color: #9333ea;
+      background: linear-gradient(160deg, #faf5ff 0%, #e9d5ff 100%);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), 0 0 30px rgba(147, 51, 234, 0.6);
+    }
     #celebrationAvatar {
       width: 96px;
       height: 96px;
@@ -529,7 +700,8 @@
       letter-spacing: 0.5px;
       margin-bottom: 4px;
     }
-    .celebration-card.celebration-robot #celebrationTitle {
+    .celebration-card.celebration-robot #celebrationTitle,
+    .celebration-card.celebration-pvp-black #celebrationTitle {
       color: #6d28d9;
     }
     .celebration-card.celebration-draw #celebrationTitle {
@@ -612,16 +784,41 @@
       <button id="puzzleBtn">Puzzle</button>
     </div>
 
+    <div id="modeBar" aria-label="Game mode and robot strength">
+      <div class="mode-group">
+        <button type="button" class="mode-btn active" data-mode="bot" aria-pressed="true">🤖 vs Robot</button>
+        <button type="button" class="mode-btn" data-mode="pvp" aria-pressed="false">👥 2 Players</button>
+      </div>
+      <div id="botLevelGroup" class="bot-level-group">
+        <span class="bot-level-label">Robot Level:</span>
+        <button type="button" class="bot-level-btn active" data-bot-level="beginner" aria-pressed="true">🐣 Gentle</button>
+        <button type="button" class="bot-level-btn" data-bot-level="easy" aria-pressed="false">🐢 Easy</button>
+        <button type="button" class="bot-level-btn" data-bot-level="medium" aria-pressed="false">🦊 Medium</button>
+        <button type="button" class="bot-level-btn" data-bot-level="hard" aria-pressed="false">🐉 Hard</button>
+      </div>
+    </div>
+
     <div id="puzzleBar" aria-label="Puzzle difficulty levels">
       <div class="puzzle-level-group">
-        <button type="button" class="level-btn active" data-level="easy">⭐ Easy</button>
-        <button type="button" class="level-btn" data-level="medium">⭐⭐ Medium</button>
-        <button type="button" class="level-btn" data-level="challenging">⭐⭐⭐ Challenging</button>
-        <button type="button" class="level-btn" data-level="hard">⭐⭐⭐⭐ Hard</button>
+        <button type="button" class="level-btn active" data-level="easy">⭐ Easy <span class="level-progress" data-level-progress="easy">0/9</span></button>
+        <button type="button" class="level-btn" data-level="medium">⭐⭐ Medium <span class="level-progress" data-level-progress="medium">0/9</span></button>
+        <button type="button" class="level-btn" data-level="challenging">⭐⭐⭐ Challenging <span class="level-progress" data-level-progress="challenging">0/9</span></button>
+        <button type="button" class="level-btn" data-level="hard">⭐⭐⭐⭐ Hard <span class="level-progress" data-level-progress="hard">0/9</span></button>
       </div>
       <div class="puzzle-status">
         <span id="puzzleLevelDesc">Easy: 1-Move Checkmates &amp; Free Pieces</span>
         <span id="puzzleStars">⭐ 0 / 36 solved</span>
+      </div>
+      <div id="chapterSection">
+        <div class="chapter-header-row">
+          <span id="chapterHeading">📖 Easy Chapters (0/9 ⭐)</span>
+          <div class="chapter-nav-group">
+            <button type="button" id="prevPuzzleBtn" class="chapter-nav-btn">◀ Prev</button>
+            <button type="button" id="nextUnsolvedBtn" class="chapter-nav-btn">☆ Next Unfinished</button>
+            <button type="button" id="nextPuzzleBtn" class="chapter-nav-btn">Next ▶</button>
+          </div>
+        </div>
+        <div id="puzzleChapterList" class="chapter-grid" role="list"></div>
       </div>
     </div>
 

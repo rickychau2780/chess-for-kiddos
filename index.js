@@ -126,6 +126,51 @@ function getPokemonPieceName(color, pieceType) {
   return POKEMON_PIECE_NAMES[color]?.[pieceType] || 'Chess Piece';
 }
 
+const GAME_MODE_STORAGE_KEY = 'chess_kiddos_game_mode';
+const BOT_LEVEL_STORAGE_KEY = 'chess_kiddos_bot_level';
+const BOT_LEVEL_LABELS = {
+  beginner: '🐣 Gentle',
+  easy: '🐢 Easy',
+  medium: '🦊 Medium',
+  hard: '🐉 Hard',
+};
+
+function loadSavedGameMode() {
+  try {
+    const saved = localStorage.getItem(GAME_MODE_STORAGE_KEY);
+    if (saved === 'bot' || saved === 'pvp') return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'bot';
+}
+
+function saveGameMode(mode) {
+  try {
+    localStorage.setItem(GAME_MODE_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function loadSavedBotLevel() {
+  try {
+    const saved = localStorage.getItem(BOT_LEVEL_STORAGE_KEY);
+    if (saved && BOT_LEVEL_LABELS[saved]) return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'beginner';
+}
+
+function saveBotLevel(level) {
+  try {
+    localStorage.setItem(BOT_LEVEL_STORAGE_KEY, level);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 const PUZZLE_LEVEL_STORAGE_KEY = 'chess_kiddos_puzzle_level';
 const SOLVED_PUZZLES_STORAGE_KEY = 'chess_kiddos_solved_puzzles';
 const TOTAL_PUZZLE_COUNT = 36;
@@ -185,6 +230,8 @@ const game = new Chess();
 let board = null;
 const PLAYER_COLOR = 'w';
 const AI_COLOR = 'b';
+let gameMode = loadSavedGameMode();
+let selectedBotLevel = loadSavedBotLevel();
 let isAiThinking = false;
 let gameEpoch = 0;
 let autoMoveTimer = null;
@@ -316,6 +363,97 @@ let puzzleHintStage = 0;
 const seenPuzzlesByLevel = { easy: [], medium: [], challenging: [], hard: [] };
 let staticPuzzleBankCache = null;
 
+let puzzleCatalogPromise = null;
+
+async function ensurePuzzleCatalog() {
+  if (staticPuzzleBankCache) return staticPuzzleBankCache;
+  if (!puzzleCatalogPromise) {
+    puzzleCatalogPromise = fetch('./puzzle.json')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((parsed) => {
+        if (!Array.isArray(parsed)) throw new Error('Invalid puzzle bank');
+        staticPuzzleBankCache = parsed;
+        return staticPuzzleBankCache;
+      })
+      .catch((err) => {
+        console.warn('Could not load puzzle catalog:', err);
+        puzzleCatalogPromise = null;
+        return null;
+      });
+  }
+  return puzzleCatalogPromise;
+}
+
+function getPuzzlesForLevel(level) {
+  if (!Array.isArray(staticPuzzleBankCache)) return [];
+  return staticPuzzleBankCache
+    .filter(p => p.level === level)
+    .sort((a, b) => (a.rating || 0) - (b.rating || 0));
+}
+
+function updateModeUi() {
+  document.querySelectorAll('.mode-btn').forEach((btn) => {
+    const isActive = btn.dataset.mode === gameMode;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+  const botGroup = document.getElementById('botLevelGroup');
+  if (botGroup) {
+    botGroup.classList.toggle('hidden', gameMode !== 'bot');
+  }
+  document.querySelectorAll('.bot-level-btn').forEach((btn) => {
+    const isActive = btn.dataset.botLevel === selectedBotLevel;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+}
+
+function renderChapterIndex() {
+  const listEl = document.getElementById('puzzleChapterList');
+  const headingEl = document.getElementById('chapterHeading');
+  const meta = PUZZLE_LEVEL_META[selectedPuzzleLevel] || PUZZLE_LEVEL_META.easy;
+  const pool = getPuzzlesForLevel(selectedPuzzleLevel);
+  const solvedIds = loadSolvedPuzzleIds();
+  const solvedInLevel = pool.filter(p => solvedIds.has(String(p.id))).length;
+  const totalInLevel = pool.length || 9;
+
+  if (headingEl) {
+    headingEl.textContent = `📖 ${meta.label} Chapters (${solvedInLevel}/${totalInLevel} ⭐)`;
+  }
+  if (!listEl) return;
+  listEl.textContent = '';
+
+  pool.forEach((p, idx) => {
+    const isSolved = solvedIds.has(String(p.id));
+    const isCurrent = Boolean(activePuzzle && activePuzzle.id === p.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chapter-btn';
+    if (isSolved) btn.classList.add('solved');
+    if (isCurrent) btn.classList.add('current');
+    btn.dataset.puzzleId = p.id;
+    btn.title = `${idx + 1}. ${p.storyTitle || p.theme || p.id} (${p.goal || 'Puzzle'}) — ${isSolved ? 'Completed' : 'Not finished yet'}`;
+
+    const star = document.createElement('span');
+    star.className = 'chapter-star';
+    star.textContent = isSolved ? '⭐' : '☆';
+
+    const label = document.createElement('span');
+    label.className = 'chapter-label';
+    label.textContent = `${idx + 1}. ${p.storyTitle || p.theme || p.id}`;
+
+    btn.appendChild(star);
+    btn.appendChild(label);
+    btn.addEventListener('click', () => {
+      loadPuzzle(selectedPuzzleLevel, p.id);
+    });
+    listEl.appendChild(btn);
+  });
+}
+
 function clearPuzzleState() {
   activePuzzle = null;
   activePuzzleLines = [];
@@ -358,14 +496,25 @@ function renderPuzzleStory(puzzle, extraClueText = null) {
 }
 
 function updatePuzzleUi() {
+  const solvedIds = loadSolvedPuzzleIds();
   document.querySelectorAll('.level-btn').forEach((btn) => {
-    const isActive = btn.dataset.level === selectedPuzzleLevel;
+    const lvl = btn.dataset.level;
+    const isActive = lvl === selectedPuzzleLevel;
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+
+    const pool = getPuzzlesForLevel(lvl);
+    const total = pool.length || 9;
+    const lvlSolved = pool.filter(p => solvedIds.has(String(p.id))).length;
+    const badge = btn.querySelector(`[data-level-progress="${lvl}"]`);
+    if (badge) {
+      badge.textContent = `${lvlSolved}/${total}`;
+    }
+    btn.classList.toggle('all-solved', pool.length > 0 && lvlSolved === pool.length);
   });
   const starsEl = document.getElementById('puzzleStars');
   if (starsEl) {
-    starsEl.innerText = `⭐ ${loadSolvedPuzzleIds().size} / ${TOTAL_PUZZLE_COUNT} solved`;
+    starsEl.innerText = `⭐ ${solvedIds.size} / ${TOTAL_PUZZLE_COUNT} solved`;
   }
   const descEl = document.getElementById('puzzleLevelDesc');
   if (descEl) {
@@ -381,6 +530,7 @@ function updatePuzzleUi() {
       descEl.innerText = meta.desc;
     }
   }
+  renderChapterIndex();
 }
 
 function computeDests() {
@@ -429,6 +579,11 @@ function cancelPendingAi() {
 
 function getGameOverMessage() {
   if (game.isCheckmate()) {
+    if (gameMode === 'pvp' && !activePuzzle) {
+      return game.turn() === AI_COLOR
+        ? 'Checkmate! White (Team Raichu) wins!'
+        : 'Checkmate! Black (Team Gengar) wins!';
+    }
     return game.turn() === AI_COLOR
       ? 'Checkmate! You win!'
       : 'Checkmate! Robot wins this round. Try New Game!';
@@ -494,12 +649,17 @@ function showCelebration(type) {
   const confetti = document.getElementById('celebrationConfetti');
   if (!overlay || !card || !title || !subtitle || !avatar || !confetti) return;
 
-  card.classList.remove('celebration-win', 'celebration-robot', 'celebration-draw', 'celebration-puzzle');
+  card.classList.remove('celebration-win', 'celebration-robot', 'celebration-draw', 'celebration-puzzle', 'celebration-pvp-black');
   if (type === 'win') {
     card.classList.add('celebration-win');
     title.innerText = 'CHECKMATE! YOU WIN!';
     subtitle.innerText = 'Awesome job, Chess Master! ⭐';
     avatar.src = './assets/king-white.png';
+  } else if (type === 'pvp-black-win') {
+    card.classList.add('celebration-pvp-black');
+    title.innerText = 'CHECKMATE! BLACK WINS!';
+    subtitle.innerText = 'Awesome game, Team Gengar! ⭐';
+    avatar.src = './assets/king-black.png';
   } else if (type === 'puzzle-win') {
     card.classList.add('celebration-puzzle');
     title.innerText = 'PUZZLE SOLVED! ⭐';
@@ -543,7 +703,7 @@ function showCelebration(type) {
   void overlay.offsetWidth;
   overlay.classList.add('show');
 
-  playVictoryChime(type === 'win' || type === 'puzzle-win');
+  playVictoryChime(type === 'win' || type === 'puzzle-win' || type === 'pvp-black-win');
 
   celebrationFadeTimer = setTimeout(() => {
     celebrationFadeTimer = null;
@@ -559,7 +719,11 @@ function showCelebration(type) {
 
 function triggerGameOverCelebration() {
   if (game.isCheckmate()) {
-    showCelebration(game.turn() === AI_COLOR ? 'win' : 'robot-win');
+    if (gameMode === 'pvp' && !activePuzzle) {
+      showCelebration(game.turn() === AI_COLOR ? 'win' : 'pvp-black-win');
+    } else {
+      showCelebration(game.turn() === AI_COLOR ? 'win' : 'robot-win');
+    }
   } else if (game.isDraw()) {
     showCelebration('draw');
   }
@@ -576,15 +740,18 @@ function refreshBoard() {
   const canHumanMove =
     !isAiThinking &&
     !game.isGameOver() &&
-    game.turn() === PLAYER_COLOR &&
-    !(activePuzzle && activePuzzle.solved);
+    !(activePuzzle && activePuzzle.solved) &&
+    (activePuzzle ? game.turn() === PLAYER_COLOR : (gameMode === 'pvp' || game.turn() === PLAYER_COLOR));
+  const movableColor = canHumanMove
+    ? (gameMode === 'pvp' && !activePuzzle ? getTurnColor() : 'white')
+    : 'none';
   board.set({
     fen: game.fen(),
     turnColor: getTurnColor(),
     lastMove,
     check: game.inCheck(),
     movable: {
-      color: canHumanMove ? 'white' : 'none',
+      color: movableColor,
       dests: canHumanMove ? computeDests() : new Map()
     }
   });
@@ -610,7 +777,8 @@ function initBoard() {
     refreshBoard();
     return;
   }
-  board = Chessground(document.getElementById('board'), {
+  const boardEl = document.getElementById('board');
+  board = Chessground(boardEl, {
     fen: game.fen(),
     orientation: 'white',
     turnColor: 'white',
@@ -624,7 +792,10 @@ function initBoard() {
       dests: computeDests(),
       events: {
         after: (from, to) => {
-          if (isAiThinking || game.turn() !== PLAYER_COLOR) {
+          const allowTurn = activePuzzle
+            ? game.turn() === PLAYER_COLOR
+            : (gameMode === 'pvp' || game.turn() === PLAYER_COLOR);
+          if (isAiThinking || !allowTurn) {
             refreshBoard();
             return;
           }
@@ -726,6 +897,20 @@ function initBoard() {
               triggerGameOverCelebration();
               return;
             }
+            if (gameMode === 'pvp') {
+              if (game.inCheck()) {
+                document.getElementById('messageBox').innerText =
+                  game.turn() === 'b'
+                    ? "Check! Black's king (Gengar) needs help!"
+                    : "Check! White's king (Raichu) needs help!";
+              } else {
+                document.getElementById('messageBox').innerText =
+                  game.turn() === 'b'
+                    ? "Black's turn! (Team Gengar)"
+                    : "White's turn! (Team Raichu)";
+              }
+              return;
+            }
             document.getElementById('messageBox').innerText = 'Nice move! Robot is thinking...';
             scheduleAutoAiMove();
           } catch (e) {
@@ -735,6 +920,13 @@ function initBoard() {
       }
     }
   });
+  const clearBoardBounds = () => {
+    if (board && board.state && board.state.dom && board.state.dom.bounds) {
+      board.state.dom.bounds.clear();
+    }
+  };
+  boardEl.addEventListener('mousedown', clearBoardBounds, { capture: true });
+  boardEl.addEventListener('touchstart', clearBoardBounds, { capture: true, passive: true });
   refreshBoard();
 }
 
@@ -743,8 +935,12 @@ function showGameScreen() {
   document.getElementById('gameContainer').classList.remove('hidden');
   initBoardScenery();
   applyBoardTheme(loadSavedBoardTheme());
+  updateModeUi();
   updatePuzzleUi();
   initBoard();
+  ensurePuzzleCatalog().then(() => {
+    updatePuzzleUi();
+  });
 }
 
 function showLoginScreen(errorMsg = '') {
@@ -940,7 +1136,7 @@ document.getElementById('hintBtn').addEventListener('click', async () => {
     document.getElementById('messageBox').innerText = gameOverMsg;
     return;
   }
-  if (isAiThinking || game.turn() !== PLAYER_COLOR) {
+  if (isAiThinking || ((activePuzzle || gameMode === 'bot') && game.turn() !== PLAYER_COLOR)) {
     document.getElementById('messageBox').innerText = 'Wait for Robot to finish its move, then tap Hint!';
     return;
   }
@@ -1025,7 +1221,7 @@ async function playAiMove() {
   document.getElementById('messageBox').innerText = 'Robot is thinking...';
 
   try {
-    const data = await postJson(AI_MOVE_URL, { fen: expectedFen });
+    const data = await postJson(AI_MOVE_URL, { fen: expectedFen, level: selectedBotLevel });
     if (myEpoch !== gameEpoch || game.fen() !== expectedFen || game.turn() !== AI_COLOR) {
       return;
     }
@@ -1073,6 +1269,11 @@ document.getElementById('aiMoveBtn').addEventListener('click', () => {
       : "You're solving a puzzle! Try a move or tap Hint for a clue.";
     return;
   }
+  if (gameMode === 'pvp') {
+    document.getElementById('messageBox').innerText =
+      "You're in 2 Players mode! Take turns moving White and Black, or switch to vs Robot.";
+    return;
+  }
   playAiMove();
 });
 
@@ -1085,18 +1286,30 @@ document.getElementById('newGameBtn').addEventListener('click', () => {
   game.reset();
   refreshBoard();
   updatePuzzleUi();
-  document.getElementById('messageBox').innerText = 'New game! Good luck.';
+  document.getElementById('messageBox').innerText = gameMode === 'pvp'
+    ? "New 2-Player game! White's turn (Team Raichu)."
+    : 'New game! Good luck.';
 });
 
-async function loadStaticPuzzleFallback(level, excludeIds) {
-  if (!staticPuzzleBankCache) {
-    const res = await fetch('./puzzle.json');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const parsed = await res.json();
-    if (!Array.isArray(parsed)) throw new Error('Invalid puzzle bank');
-    staticPuzzleBankCache = parsed;
+async function loadStaticPuzzleFallback(level, excludeIds, puzzleId = null) {
+  await ensurePuzzleCatalog();
+  if (!staticPuzzleBankCache) return null;
+  if (puzzleId) {
+    const requested = staticPuzzleBankCache.find(p => p.id === String(puzzleId).trim());
+    if (requested) {
+      const levelPool = getPuzzlesForLevel(requested.level);
+      const idx = levelPool.findIndex(p => p.id === requested.id);
+      const meta = PUZZLE_LEVEL_META[requested.level] || PUZZLE_LEVEL_META.easy;
+      return {
+        ...requested,
+        levelLabel: meta.label,
+        indexInLevel: idx >= 0 ? idx + 1 : 1,
+        totalInLevel: levelPool.length || 1,
+        totalPuzzles: staticPuzzleBankCache.length,
+      };
+    }
   }
-  const pool = staticPuzzleBankCache.filter(p => p.level === level);
+  const pool = getPuzzlesForLevel(level);
   const candidates = pool.length > 0 ? pool : staticPuzzleBankCache;
   const excluded = new Set(Array.isArray(excludeIds) ? excludeIds.map(String) : []);
   let idx = candidates.findIndex(p => !excluded.has(p.id));
@@ -1114,7 +1327,7 @@ async function loadStaticPuzzleFallback(level, excludeIds) {
     : null;
 }
 
-async function loadPuzzle(level) {
+async function loadPuzzle(level, puzzleId = null) {
   const targetLevel = PUZZLE_LEVEL_META[level] ? level : selectedPuzzleLevel;
   selectedPuzzleLevel = targetLevel;
   savePuzzleLevel(selectedPuzzleLevel);
@@ -1128,16 +1341,19 @@ async function loadPuzzle(level) {
 
   const myEpoch = gameEpoch;
   const excludeIds = seenPuzzlesByLevel[selectedPuzzleLevel] || [];
+  const requestBody = puzzleId
+    ? { level: selectedPuzzleLevel, puzzleId }
+    : { level: selectedPuzzleLevel, excludeIds };
   document.getElementById('messageBox').innerText = 'Loading puzzle...';
 
   let data = null;
   try {
-    data = await postJson(PUZZLE_URL, { level: selectedPuzzleLevel, excludeIds });
+    data = await postJson(PUZZLE_URL, requestBody);
   } catch (e) {
     if (e && e.message === 'Unauthorized') return;
     console.warn('Puzzle API failed, falling back to static puzzle.json:', e);
     try {
-      data = await loadStaticPuzzleFallback(selectedPuzzleLevel, excludeIds);
+      data = await loadStaticPuzzleFallback(selectedPuzzleLevel, excludeIds, puzzleId);
     } catch (fallbackErr) {
       console.error(fallbackErr);
     }
@@ -1184,6 +1400,9 @@ async function loadPuzzle(level) {
     refreshBoard();
     updatePuzzleUi();
     renderPuzzleStory(data);
+    if (!staticPuzzleBankCache) {
+      ensurePuzzleCatalog().then(() => updatePuzzleUi());
+    }
   } else {
     clearPuzzleState();
     refreshBoard();
@@ -1191,6 +1410,99 @@ async function loadPuzzle(level) {
     document.getElementById('messageBox').innerText = data.hint || 'Solve this puzzle!';
   }
 }
+
+async function stepChapter(delta) {
+  await ensurePuzzleCatalog();
+  const pool = getPuzzlesForLevel(selectedPuzzleLevel);
+  if (pool.length === 0) {
+    loadPuzzle(selectedPuzzleLevel);
+    return;
+  }
+  const currIdx = activePuzzle ? pool.findIndex(p => p.id === activePuzzle.id) : -1;
+  const nextIdx = currIdx === -1
+    ? (delta > 0 ? 0 : pool.length - 1)
+    : (currIdx + delta + pool.length) % pool.length;
+  loadPuzzle(selectedPuzzleLevel, pool[nextIdx].id);
+}
+
+async function jumpToNextUnsolved() {
+  await ensurePuzzleCatalog();
+  const pool = getPuzzlesForLevel(selectedPuzzleLevel);
+  if (pool.length === 0) {
+    loadPuzzle(selectedPuzzleLevel);
+    return;
+  }
+  const solvedIds = loadSolvedPuzzleIds();
+  const startIdx = activePuzzle ? pool.findIndex(p => p.id === activePuzzle.id) : -1;
+  let target = null;
+  for (let offset = 1; offset <= pool.length; offset++) {
+    const idx = (startIdx + offset + pool.length) % pool.length;
+    if (!solvedIds.has(String(pool[idx].id))) {
+      target = pool[idx];
+      break;
+    }
+  }
+  if (!target) {
+    const meta = PUZZLE_LEVEL_META[selectedPuzzleLevel] || PUZZLE_LEVEL_META.easy;
+    document.getElementById('messageBox').innerText =
+      `🎉 You earned all ${pool.length} stars in ${meta.label}! Try the next difficulty level!`;
+    return;
+  }
+  loadPuzzle(selectedPuzzleLevel, target.id);
+}
+
+function setGameMode(mode) {
+  const nextMode = mode === 'pvp' ? 'pvp' : 'bot';
+  gameMode = nextMode;
+  saveGameMode(gameMode);
+  cancelPendingAi();
+  updateModeUi();
+  refreshBoard();
+
+  if (activePuzzle) {
+    return;
+  }
+  const overMsg = getGameOverMessage();
+  if (overMsg) {
+    document.getElementById('messageBox').innerText = overMsg;
+    return;
+  }
+  if (gameMode === 'pvp') {
+    document.getElementById('messageBox').innerText = game.turn() === 'b'
+      ? "👥 2 Players mode! Black's turn (Team Gengar)."
+      : "👥 2 Players mode! White's turn (Team Raichu).";
+  } else if (game.turn() === AI_COLOR) {
+    document.getElementById('messageBox').innerText =
+      `🤖 vs Robot (${BOT_LEVEL_LABELS[selectedBotLevel] || '🐣 Gentle'}) mode! Robot is thinking...`;
+    scheduleAutoAiMove();
+  } else {
+    document.getElementById('messageBox').innerText =
+      `🤖 vs Robot (${BOT_LEVEL_LABELS[selectedBotLevel] || '🐣 Gentle'}) mode! Your turn (White).`;
+  }
+}
+
+function setBotLevel(level) {
+  if (!BOT_LEVEL_LABELS[level]) return;
+  selectedBotLevel = level;
+  saveBotLevel(selectedBotLevel);
+  updateModeUi();
+  if (!activePuzzle && gameMode === 'bot') {
+    document.getElementById('messageBox').innerText =
+      `Robot level set to ${BOT_LEVEL_LABELS[selectedBotLevel]}!`;
+  }
+}
+
+document.querySelectorAll('.mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setGameMode(btn.dataset.mode);
+  });
+});
+
+document.querySelectorAll('.bot-level-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setBotLevel(btn.dataset.botLevel);
+  });
+});
 
 document.querySelectorAll('.level-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -1201,6 +1513,27 @@ document.querySelectorAll('.level-btn').forEach((btn) => {
 document.getElementById('puzzleBtn').addEventListener('click', () => {
   loadPuzzle(selectedPuzzleLevel);
 });
+
+const prevPuzzleBtn = document.getElementById('prevPuzzleBtn');
+if (prevPuzzleBtn) {
+  prevPuzzleBtn.addEventListener('click', () => {
+    stepChapter(-1);
+  });
+}
+
+const nextPuzzleBtn = document.getElementById('nextPuzzleBtn');
+if (nextPuzzleBtn) {
+  nextPuzzleBtn.addEventListener('click', () => {
+    stepChapter(1);
+  });
+}
+
+const nextUnsolvedBtn = document.getElementById('nextUnsolvedBtn');
+if (nextUnsolvedBtn) {
+  nextUnsolvedBtn.addEventListener('click', () => {
+    jumpToNextUnsolved();
+  });
+}
 
 const boardThemeBtn = document.getElementById('boardThemeBtn');
 if (boardThemeBtn) {
